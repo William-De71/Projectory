@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { decode, getConfig, insertRow, setConfig } from '../db.js'
 import { FORGE_LABELS, forgeAccounts, forgeContext, forgeFor, normalizeRepo } from '../sync/forges/index.js'
 import { NOTIFY_EVENTS, ntfyConfig, sendNtfy } from '../sync/notify.js'
-import { GH_NOTIFICATION_REASONS, ghNotificationConfig, syncAll } from '../sync/index.js'
+import { GH_NOTIFICATION_REASONS, ghNotificationConfig, readGithubItemEntry, syncAll } from '../sync/index.js'
 import { LANGS, getLocale, saveLocale, tr } from '../i18n.js'
 import { externalizeUploads } from '../uploads.js'
 import { fetchPostAuthor, fetchTopic, parseTopicUrl } from '../sync/sources.js'
@@ -177,6 +177,7 @@ export default async function integrationRoutes(app, { db }) {
       return reply.code(502).send({ error: forgeError(err) })
     }
     db.prepare('DELETE FROM github_items WHERE id = ?').run(g.id)
+    readGithubItemEntry(db, { ...g, id: g.project_id }, 'pr', g.number)
     return { ok: true }
   })
 

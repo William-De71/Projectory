@@ -48,6 +48,17 @@ function forgeKey(project, repo) {
   return `p${project.id}:${project.forge}:${project.forge_url}:${repo}`
 }
 
+// The "new issue / PR" entry of an issue or PR that no longer needs attention
+// (closed, merged, or a dependency update listed elsewhere) is marked as read.
+function readItemEntry(db, baseKey, type, number) {
+  db.prepare("UPDATE inbox SET read_at = datetime('now') WHERE external_key = ? AND read_at IS NULL").run(`${baseKey}:${type}:${number}`)
+}
+
+// Same, from a project row (`id`, `forge`, `forge_url`, `repo`): used after a merge done from the app.
+export function readGithubItemEntry(db, project, type, number) {
+  readItemEntry(db, forgeKey(project, normalizeRepo(project.repo)), type, number)
+}
+
 async function syncForge(db, project, fresh, errors) {
   const forge = forgeFor(db, project)
   const repo = normalizeRepo(project.repo)
@@ -118,7 +129,10 @@ async function syncForge(db, project, fresh, errors) {
       if (mineOf.get(it).includes('author')) {
         pushPrTransitions(db, project, baseKey, it, previousStates.get(it.number), prStates.get(it.number), { asRead, fresh })
       }
-      if (!existing.has(`${it.type}#${it.number}`) && (!mineOnly || mineOf.get(it).length)) {
+      // Dependency updates have their own tab: they stay out of the inbox.
+      if (it.type === 'pr' && isDependencyBot(it.author)) {
+        readItemEntry(db, baseKey, it.type, it.number)
+      } else if (!existing.has(`${it.type}#${it.number}`) && (!mineOnly || mineOf.get(it).length)) {
         pushInbox(db, {
           project_id: project.id,
           source,
@@ -140,6 +154,7 @@ async function syncForge(db, project, fresh, errors) {
       if (!open.has(key)) {
         const [type, number] = key.split('#')
         del.run(project.id, type, Number(number))
+        readItemEntry(db, baseKey, type, number)
       }
     }
     closeLinkedItems(db, project, items, { asRead, fresh })

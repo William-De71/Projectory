@@ -41,8 +41,9 @@ before(() => {
 })
 after(() => { globalThis.fetch = realFetch })
 
-let app
-before(async () => { app = await buildApp({ db: openDb(':memory:'), logger: false }) })
+let app, database
+const db = () => database
+before(async () => { database = openDb(':memory:'); app = await buildApp({ db: database, logger: false }) })
 const call = async (method, url, payload) => {
   const res = await app.inject({ method, url, payload })
   return { status: res.statusCode, body: res.json() }
@@ -156,6 +157,28 @@ test('dependency PRs: listed with their CI, merged only when green', async () =>
   assert.equal((await call('POST', `/api/github-items/${deps[0].id}/merge`, { only_green: true })).status, 200)
   assert.deepEqual(gh.merged, [20])
   assert.equal((await call('GET', '/api/dependency-prs')).body.filter((g) => g.project_id === p.id).length, 0)
+})
+
+test('inbox: dependency PRs stay out, merged or closed PRs are marked read', async () => {
+  const { body: p } = await call('POST', '/api/projects', { name: 'Inbox', repo: 'acme/lib' })
+  gh.open = []
+  await call('POST', `/api/projects/${p.id}/sync`)
+  gh.open = [prIssue(30, 'Bump vite', 'dependabot[bot]'), prIssue(31, 'Feature', 'bob'), prIssue(32, 'Other', 'carol')]
+  gh.checks = 'success'
+  await call('POST', `/api/projects/${p.id}/sync`)
+  const unread = async () => (await call('GET', '/api/inbox?unread=1&limit=100')).body
+    .filter((e) => e.project_id === p.id && e.kind === 'pr').map((e) => e.title).sort()
+  assert.deepEqual(await unread(), ['#31 Feature', '#32 Other'])
+
+  // Merged from the app.
+  const pr = db().prepare('SELECT id FROM github_items WHERE project_id = ? AND number = 31').get(p.id)
+  assert.equal((await call('POST', `/api/github-items/${pr.id}/merge`, {})).status, 200)
+  assert.deepEqual(await unread(), ['#32 Other'])
+
+  // Closed or merged on the forge.
+  gh.open = [prIssue(30, 'Bump vite', 'dependabot[bot]')]
+  await call('POST', `/api/projects/${p.id}/sync`)
+  assert.deepEqual(await unread(), [])
 })
 
 test('forum reply draft and reminder when the version ships', async () => {
