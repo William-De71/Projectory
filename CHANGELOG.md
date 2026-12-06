@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.23.1 — 2026-12-06
+
+### 🐛 Corrections
+
+- keep dependency PRs out of the inbox and mark merged or closed PRs as read (2e3df28)
+
 ## v0.23.0 — 2026-11-27
 
 ### ✨ Nouveautés
